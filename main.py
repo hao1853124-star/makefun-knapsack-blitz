@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """0/1 Knapsack Blitz: exact solver, fastest method per case.
 
-Reads T test cases from stdin: first line T, then per case a line with N
-and W, then N lines of weight and value. Writes one line per case holding
-the maximum achievable total value within capacity W.
+Reads one batch from /input/<id>.in (or stdin as a local fallback):
+first line T, then per case a line with N and W, then N lines of weight
+and value. Writes one line per case holding the maximum achievable
+total value within capacity W, to /output/<id>.out (or stdout).
 
 The brief guarantees every case meets at least one of four bounds, so the
 solver picks the cheapest exact method for the case at hand:
@@ -120,7 +121,11 @@ def solve_branch_and_bound(items, W):
                 bound += vj
                 cap -= wj
             else:
-                bound += vj * cap // wj
+                # Ceiling division: the bound must stay an upper bound on
+                # the branch's best completion, so never round the
+                # fractional part down (a floored bound can prune the
+                # optimum).
+                bound += (vj * cap + wj - 1) // wj
                 break
         if bound <= best:
             continue
@@ -170,25 +175,44 @@ def solve_batch(data):
     return out
 
 
+def find_cases(input_dir):
+    """Locate the case files: /input/<id>.in on the grader, or the local
+    process driver's MAKEFUN_INPUT_DIR stand-in. /input wins when it
+    holds cases, so a stray environment value can never divert the run
+    to an empty directory (which would fall through to closed stdin and
+    write no output at all). Accepts a lone file, and any file when no
+    *.in is present."""
+    for cand in ("/input", input_dir):
+        if not cand:
+            continue
+        p = Path(cand)
+        if p.is_file():
+            return [p]
+        if p.is_dir():
+            files = sorted(p.glob("*.in"))
+            if not files:
+                files = sorted(f for f in p.iterdir() if f.is_file())
+            if files:
+                return files
+    return []
+
+
 def run_file_mode(input_dir, output_dir):
     """Grading protocol: read every /input/<id>.in, write /output/<id>.out.
-    Returns True when at least one case file was handled."""
-    in_path = Path(input_dir)
-    if not in_path.is_dir():
-        return False
-    cases = sorted(in_path.glob("*.in"))
+    Returns True when at least one case file was handled. No chmod calls:
+    the grading sandbox may mount /output owned by another user, where
+    chmod raises and the whole run would die before writing anything."""
+    cases = find_cases(input_dir)
     if not cases:
         return False
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
-    os.chmod(out_path, 0o755)
     for case_file in cases:
         data = list(map(int, case_file.read_bytes().split()))
         answers = solve_batch(data)
         dest = out_path / (case_file.stem + ".out")
         dest.write_text("\n".join(answers) + ("\n" if answers else ""),
                         encoding="utf-8")
-        os.chmod(dest, 0o644)
     return True
 
 
